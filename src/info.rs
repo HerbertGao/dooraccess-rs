@@ -3,6 +3,7 @@
 //! no-probe 子集：`build(probe_ha=false)` 只构造 `/info` 的 6 字段
 //! （daemon/version/brand/monitor/outdoor_stations/video），不解析 iface IP /
 //! 不探测 HA-facing IP（这些结果不进 `/info` body）。
+//! `daemon` 为与 hacs-dooraccess 约定的 wire-compat 常量（非运行中进程名）。
 
 use crate::config::{Config, SUPPORTED_BRAND};
 use crate::httpx::json::{encode_struct, JsonOptions, JsonValue};
@@ -45,6 +46,7 @@ pub fn build(cfg: Option<&Config>, version: &str, probe_ha: bool) -> SelfDesc {
         version: safe_or_default(version, "dev"),
         pid: std::process::id(),
         brand: SUPPORTED_BRAND.to_string(),
+        // Wire-compat token for hacs-dooraccess config flow — must stay "dooraccess-go".
         daemon: "dooraccess-go".to_string(),
         monitor: String::new(),
         stations: Vec::new(),

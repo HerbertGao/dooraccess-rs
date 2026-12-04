@@ -60,7 +60,7 @@ jobs:
         # workflow_dispatch dry-run 跑到此步即止（不创建 Release），仅产可下载产物。
         # ⚠️ CI-canonical：tag 时此步用 tag-commit 的**新构建**，若 nightly 漂移可能 ≠
         #   burn-in 测过的产物。release asset MUST == 被测产物——打 tag 后校验字节、不一致则
-        #   `gh release upload <tag> <tested-binary> --clobber` 用被测产物替换（见 DEPLOY.md §Rust 生产部署 / tasks 5.3）。
+        #   `gh release upload <tag> <tested-binary> --clobber` 用被测产物替换（见 package/README.md）。
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:

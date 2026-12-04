@@ -1,4 +1,4 @@
-# result codes golden — SoT: Go local/dooraccess-go internal/codec results.go
+# golden vectors — committed SoT; refresh via CI golden-drift export
 # <NAME>|<int-value>
 ResultOK|0
 ResultNoChange|1

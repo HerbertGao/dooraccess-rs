@@ -2,18 +2,42 @@
 
 目标平台为 MikroTik hAP ac lite：MIPS 大端、softfloat、OpenWrt musl、64MB RAM。产物为全静态单文件二进制。
 
-在设备上替换二进制、重启或修改启动项时，按 `dooraccess-go/DEPLOY.md` 执行。本文仅说明部署形态与内存约束。本仓库的 Makefile 不包含远程部署目标。
+安装步骤、procd 脚本与 CI 产物获取见 [package/README.md](../package/README.md)。本仓库 Makefile **不提供**远程 scp/ssh 目标；在路由器上替换二进制、启停服务须在本地终端分步执行。
 
 ## 部署形态
 
-正式部署由 procd 托管。二进制位于 `/usr/bin/dooraccess-rs`，开机自启；进程异常退出后由 procd 重新拉起。配置与状态位于 `/etc/dooraccess/`。Go 版本保留在设备上并禁用，作为紧急回滚。安装与回滚见 [package/README.md](../package/README.md)；逐步规程见 `dooraccess-go/DEPLOY.md` 的 Rust 生产部署一节。
+正式部署由 procd 托管：
 
-临时验证不替换正式二进制。将文件复制到 `/tmp/dooraccess-rs`，以 `setsid` 在后台运行，验证结束后恢复 Go 版本。该设备的 busybox 提供 `setsid`，不提供 `nohup`。步骤见 `DEPLOY.md` 的 Rust 临时验证一节。
+| 路径 | 说明 |
+|---|---|
+| `/usr/bin/dooraccess-rs` | 守护进程二进制 |
+| `/etc/init.d/dooraccess-rs` | procd 启动脚本（见 `package/files/`） |
+| `/etc/dooraccess/config.ini` | 主配置 |
+| `/etc/dooraccess/automation.state` | 自动开锁/挂断持久状态 |
 
-## 约束
+开机自启；进程异常退出后 procd 按 `respawn 3600 5 5` 重新拉起。配置变更触发 reload。
 
-在 64MB RAM 上，下列操作可能导致进程被终止或设备失联：
+### 获取二进制
 
-- 禁止使用 `sha256sum` 或 `md5sum` 校验二进制。二者会将文件读入内存；已发生过因此断网、需物理重启的情况。校验使用 `ls -l` 的字节数。
-- SSH 须附加 `-o ConnectTimeout=8 -o ServerAliveInterval=15`。连接失败后停止，不要重试。
-- 不要在单次 SSH 会话中串联多步操作。每步独立连接，完成后断开。
+生产部署使用 GitHub Actions 构建的 MIPS 产物（与 release / workflow artifact 一致），不要用开发机 `make dist` 的输出直接上生产（工具链 nightly 可能导致字节数漂移）。详见 [package/README.md](../package/README.md)。
+
+### 安装概要
+
+1. 将 `dooraccess-rs-mips` 上传到 `/usr/bin/dooraccess-rs` 并 `chmod +x`。
+2. 安装 `package/files/etc/init.d/dooraccess-rs` 到 `/etc/init.d/dooraccess-rs`。
+3. 准备 `/etc/dooraccess/config.ini`（参见 [README.md](../README.md) 配置示例）。
+4. `enable` + `start` dooraccess-rs，确认 `GET /info` 可用。
+
+从更早的 `-go` 配置目录迁移时，可将 `/etc/dooraccess-go/` 下文件复制到 `/etc/dooraccess/` 后再改 init 参数。
+
+### 临时验证
+
+不替换正式二进制时，可将文件复制到 `/tmp/dooraccess-rs`，用 `setsid` 在后台试跑（该机型 busybox 提供 `setsid`，无 `nohup`）。验证结束须停止试跑进程并恢复 procd 托管的服务。
+
+## 约束（64MB RAM）
+
+下列操作可能导致进程被 OOM 终止或 SSH 失联，务必遵守：
+
+- **禁止**对二进制使用 `sha256sum` / `md5sum`（整文件读入内存；曾因此断网需物理重启）。核对部署用 `ls -l` 字节数。
+- SSH 加 `-o ConnectTimeout=8 -o ServerAliveInterval=15`；连接失败停止，勿盲目重试。
+- 不要在单次 SSH 会话中串联多步危险操作；每步独立连接，完成后断开。

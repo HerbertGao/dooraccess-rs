@@ -1,4 +1,4 @@
-//! HTTP/1.1 request parser（复刻 Go `parse.go`）。
+//! HTTP/1.1 request parser。
 
 use std::io::{self, BufRead};
 

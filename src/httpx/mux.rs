@@ -1,4 +1,4 @@
-//! 极简 path-only 路由（复刻 Go `mux.go`）。
+//! 极简 path-only HTTP 路由。
 
 use super::{Handler, Request, ResponseWriter, Url, METHOD_GET, STATUS_NOT_FOUND};
 

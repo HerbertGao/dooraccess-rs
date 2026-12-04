@@ -448,7 +448,7 @@ mod tests {
         pkt[3] = 0x01;
         pkt[12] = 0x61; // payload 首字节
         pkt[15] = 0x03; // RFC 3550 padding count 字节（留在 payload，不剥）
-        let got = parse_rtp(&pkt).expect("P=1 must be accepted (Go parity)");
+        let got = parse_rtp(&pkt).expect("P=1 must be accepted per golden");
         assert_eq!(got.payload.len(), 4, "padding 字节须留在 payload");
         assert_eq!(got.payload[3], 0x03);
     }

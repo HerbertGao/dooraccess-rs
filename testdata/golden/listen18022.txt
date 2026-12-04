@@ -1,4 +1,4 @@
-# listen18022.txt — ParseFrame golden（组 E，task 8.1）。
+# listener golden — ParseFrame (see EXCEPTIONS.md)
 # SoT = Go internal/listen18022.ParseFrame（= wire18022.ParseResponseFrame）。
 # 行格式：parse_ok|<name>|<payloadhex>|<req>|<bodyhex> / parse_err|<name>|<payloadhex>
 # L2 帧→payload 抽取（extractTCPPayload）是 linux-only，见 listen18022_extract.txt。

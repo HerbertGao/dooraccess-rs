@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// connect / send / recv 各阶段默认超时（与原版 doorlink 一致 5s）。
+/// connect / send / recv 各阶段默认超时（5s）。
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 单次读取响应的最大字节数。
@@ -169,7 +169,7 @@ pub fn is_retryable_error(err: &WireError) -> bool {
 ///   - `SO_BINDTODEVICE("br-door")`：内核层确保出站包走门禁网（即使家庭网默认路由更优）
 ///   - bind(iface_ip, 0)：源 IP 锁定为门禁网 IP（避免操作系统选错源 IP）
 ///   - 各阶段 deadline = 5s：避免外机静默时主线程长时间挂起
-///   - 短连接：每帧独立 socket（与 doorlink 原版一致，避免连接复用 race）
+///   - 短连接：每帧独立 socket（避免连接复用 race）
 ///
 /// 非 Linux 环境（开发期 macOS）：`SO_BINDTODEVICE` 退化为 no-op，双重绑定降级为单
 /// LocalAddr bind——仅用于本机测试，生产部署必须 Linux。

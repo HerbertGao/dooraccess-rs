@@ -7,7 +7,7 @@
 //!   - 5s 周期向 outdoor:6671 发 RR+SDES 复合包；ticker **无 0 时刻 tick——首包
 //!     在 t≈5s**
 //!   - RR 32B（V=2/RC=1/PT=201/length 字段=7，loss/jitter 全 0）；SDES 含 CNAME
-//!     item，**CNAME 字面必须保持 `"dooraccess-go"`**（字节 golden 纪律，禁改名
+//!     item，**CNAME 字面必须保持 `"dooraccess-go"`**（on-wire 兼容 + golden，禁改名
 //!     ——改名会让 SDES 包与 golden fixture 字节漂移）
 //!   - 外机 SSRC 未知（RTP 未到达）时跳过本轮；SSRC 取值由调用方（session 层）
 //!     仅首包锁存

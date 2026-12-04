@@ -4,19 +4,12 @@
 遇 spec 与本表冲突时**必须以本表（实测）为准**。详见 `design.md` D2、`spec.md`
 「需求:golden parity 机制与 SoT 治理」。
 
-所有 wire / parse / config / state 向量由 `dooraccess-go` 的 `export_golden_test.go`
-（`//go:build export` 隔离）调真实 Go 函数导出：
+committed 的 `testdata/golden/` 向量由 CI **golden-drift** job 与参考实现的 `export_golden`
+测试输出逐字节对齐（见 `.github/workflows/ci.yml`）。维护者更新向量时运行同套 export，
+再提交 diff；Rust 实现须与 committed 向量一致，遇本表登记的实测例外以本表为准。
 
-```
-cd dooraccess-go && go test -tags export -run ExportGolden ./...
-```
-
-> ⚠️ **本批向量当前为「按 export 测试逻辑模拟推导」**（导出环境 `go` 不可执行，见仓库
-> apply 记录的 blocker）。重叠 case 的值取自 `dooraccess-go` 既有**通过的** `*_test.go`
-> 断言（Go-verified），非重叠 case（spec 锚点 / 参数化点）按确定性 Go builder/formula 推导
-> 并已对 byte-pinned 锚点交叉核对（如 unlock-B `from=12345678/to=12340000` checksum=`0x7c`
-> 与 `frames_test.go` 一致）。**首次接通 `go test -tags export` 后必须用真实导出覆盖比对**，
-> 任何差异以 Go 真实输出为准。
+> 历史注记：早期向量部分来自参考实现仓内 `*_test.go` 锚点与 export 推导；接通 CI export
+> 后，**任何差异以 fresh export 为准**。
 
 ---
 

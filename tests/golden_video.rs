@@ -9,7 +9,7 @@
 //!     两个 NIL 边界）/ seq_header_tag / nalu_tag×4。
 //!
 //!   - `testdata/golden/video_rtcp.txt`：rr / sdes / rrsdes / bye ×3 组 SSRC
-//!     逐字节（CNAME 字面 `"dooraccess-go"`）。
+//!     逐字节（CNAME 兼容字面 `"dooraccess-go"`）。
 //!
 //! 向量已 committed，本测试只读静态文件。
 
@@ -160,7 +160,7 @@ fn golden_video_wire_frames() {
 }
 
 /// video_rtcp.txt：RR / SDES / RR+SDES 复合 / BYE 复合逐字节 golden
-/// （×3 组 SSRC；CNAME 字面 `"dooraccess-go"`——禁改名）。
+/// （×3 组 SSRC；CNAME 兼容字面 `"dooraccess-go"`——禁改名）。
 #[test]
 fn golden_video_rtcp() {
     let text = load_golden("video_rtcp.txt");
