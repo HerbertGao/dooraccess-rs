@@ -71,6 +71,6 @@ auto_hangup = false
 
 ### `GET /info` 与 HACS 探活
 
-HACS 集成通过 `GET /info` 判断守护进程是否就绪。响应 JSON 中的 `daemon` 字段固定为 `"dooraccess-go"`：这是与既有集成约定的**兼容标识**，不代表设备上仍在运行其他实现。本仓库二进制名为 `dooraccess-rs`。
+HACS 集成通过 `GET /info` 判断守护进程是否就绪。响应 JSON 中 `daemon` 为 `"dooraccess-rs"`（与二进制名一致）。配套集成须识别该值；`hacs-dooraccess` 在独立仓库中更新。
 
 日志行自带时间戳，格式为 `dooraccess-rs: YYYY/MM/DD HH:MM:SS.mmm <msg>`，不依赖 syslog 补充时间。

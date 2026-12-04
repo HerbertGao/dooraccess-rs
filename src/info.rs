@@ -3,7 +3,7 @@
 //! no-probe 子集：`build(probe_ha=false)` 只构造 `/info` 的 6 字段
 //! （daemon/version/brand/monitor/outdoor_stations/video），不解析 iface IP /
 //! 不探测 HA-facing IP（这些结果不进 `/info` body）。
-//! `daemon` 为与 hacs-dooraccess 约定的 wire-compat 常量（非运行中进程名）。
+//! `daemon` 标识本实现（`dooraccess-rs`），供 HACS 等客户端探活。
 
 use crate::config::{Config, SUPPORTED_BRAND};
 use crate::httpx::json::{encode_struct, JsonOptions, JsonValue};
@@ -46,8 +46,7 @@ pub fn build(cfg: Option<&Config>, version: &str, probe_ha: bool) -> SelfDesc {
         version: safe_or_default(version, "dev"),
         pid: std::process::id(),
         brand: SUPPORTED_BRAND.to_string(),
-        // Wire-compat token for hacs-dooraccess config flow — must stay "dooraccess-go".
-        daemon: "dooraccess-go".to_string(),
+        daemon: "dooraccess-rs".to_string(),
         monitor: String::new(),
         stations: Vec::new(),
         // 默认 Video 零值（protocol=""）；仅在 `cfg` 存在时（下方 Some 分支）设
@@ -193,7 +192,7 @@ mod tests {
     #[test]
     fn build_basic_fields() {
         let sd = build(Some(&sample_cfg()), "v0.2.0", false);
-        assert_eq!(sd.daemon, "dooraccess-go");
+        assert_eq!(sd.daemon, "dooraccess-rs");
         assert_eq!(sd.brand, "anjubao");
         assert_eq!(sd.version, "v0.2.0");
         assert_eq!(sd.monitor, "12345678@10.0.0.20:18022");
@@ -210,7 +209,7 @@ mod tests {
         let rs = String::from_utf8(raw).unwrap();
 
         for want in [
-            r#""daemon":"dooraccess-go""#,
+            r#""daemon":"dooraccess-rs""#,
             r#""brand":"anjubao""#,
             r#""version":"v0.2.0-test""#,
             r#""monitor":"12345678@10.0.0.20:18022""#,

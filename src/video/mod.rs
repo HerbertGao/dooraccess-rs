@@ -15,7 +15,7 @@
 //!   - [`preview`]：preview 信令客户端（TCP 短连接直拨 18022 + ack 校验；
 //!     不经骨架 wire-worker）
 //!   - [`rtcp`]：RR/SDES/BYE 构造 + 5s 周期 keepalive sender（CNAME 字面
-//!     `"dooraccess-go"`（RTCP CNAME 兼容字面量，golden 禁改））
+//!     `"dooraccess-go"`（RTCP SDES CNAME，与 golden 一致，禁改））
 //!   - [`transmux`]：FLV 静态构造（header / AVCDecoderConfigurationRecord /
 //!     seq-header tag / NALU tag）+ FLV 流写出器（订阅循环 / ts 换算 /
 //!     per-tag flush）

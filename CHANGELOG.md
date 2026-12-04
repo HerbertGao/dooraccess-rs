@@ -3,6 +3,12 @@
 本文件记录 dooraccess-rs 的版本变更。pre-1.0 阶段不维护 CHANGELOG（git 历史为准）；
 `v1.0.0` 是首个 git tag、生产基线。
 
+## Unreleased
+
+### 变更
+
+- `GET /info` 的 `daemon` 由 `"dooraccess-go"` 改为 `"dooraccess-rs"`（与当前守护进程一致；配套 HACS 集成单独更新）。
+
 > **v1.0.0 闸门说明**：原定真机转正 + procd burn-in（≥72h）通过后才打 tag。
 > 2026-06-13 打 v1.0.0 时 procd burn-in 约 1h（0 respawn）；≥72h 门槛经维护者豁免
 > （依据：灰度稳定运行 + procd reboot 自启验证）。详见 `D4_DECISION.md`。

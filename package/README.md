@@ -57,4 +57,4 @@ gh run download <run-id> -n dooraccess-rs-mips
 
 ## 进程身份
 
-判断运行中的是 dooraccess-rs 宜用 `pgrep -a dooraccess-rs` 或 procd 状态，勿单独依赖 `/info` 的 `daemon` 字段（其为 HACS 兼容常量，见 [docs/usage.md](../docs/usage.md)）。
+`GET /info` 的 `daemon` 为 `"dooraccess-rs"`。也可用 `pgrep -a dooraccess-rs` 或 procd 状态确认进程。

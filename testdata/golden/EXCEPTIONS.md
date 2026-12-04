@@ -104,7 +104,7 @@ Rust 已对齐**部署目标 int32 语义**（非 64-bit host）：
 
 | `/info` 字段 | HACS 是否读取 | 读取位置 / 用途 | 与 Rust `info::render_json` 对齐 |
 |--------------|---------------|-----------------|----------------------------------|
-| `daemon` | ✅ | `config_flow.py`：`info.get("daemon") != "dooraccess-go"` | ✅ 常量 `"dooraccess-go"` |
+| `daemon` | ✅ | `config_flow.py` 探活（值由 hacs-dooraccess 维护） | ✅ 常量 `"dooraccess-rs"`（2026-12 起；旧版曾报 `dooraccess-go`） |
 | `version` | ⚠️ 间接 | `config_flow` 仅校验 daemon；版本 prefix check 在 CHANGELOG 提及，当前 `config_flow.py` 未硬编码 | ✅ 输出 `version` 字段 |
 | `brand` | ⚠️ 未直接读 | v0.1.6 后 `config_flow` 改查 `daemon` 而非 `brand`；字段仍输出供 sanity | ✅ 常量 `"anjubao"` |
 | `monitor` | ✅ | `button.py` / `lock.py` setup：`info.get("monitor")` | ✅ `cfg.sip` |
@@ -149,12 +149,8 @@ Rust 已对齐**部署目标 int32 语义**（非 64-bit host）：
 
 ## §listeners — listen6672 / listen18022 / BPF / wire_sender 向量（组 E，port-rust-listeners-unlock）
 
-向量文件 `bpf.txt` / `listen6672.txt` / `listen6672_extract.txt` / `listen18022.txt` /
-`listen18022_extract.txt` / `wire_sender.txt` 由 `dooraccess-go` 的
-`internal/listen6672` + `internal/listen18022` 的 `export_golden_test.go`（跨平台）
-+ `export_golden_linux_test.go`（`//go:build linux && export`）**真实 Go 导出**
-（2026-06-08 实跑：跨平台部分 host `go test`、linux-only extract 部分 Docker `golang:1.25`
-`go test -tags export`；本节向量**非模拟推导**，已用真实导出落盘）。
+向量文件 `bpf.txt` / `listen*.txt` / `wire_sender.txt` 由 CI golden-drift 的 export
+（含 linux-only extract）生成并落盘；维护时以 fresh export 与 committed 逐字节 diff 为准。
 
 ### ① BPF const 双写互验 + 端口 k 值（D-D：烤 const 不移植汇编器）
 

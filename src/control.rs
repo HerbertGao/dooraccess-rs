@@ -2606,7 +2606,7 @@ mod tests {
         assert_eq!(headers.get("Content-Type"), Some("application/json"));
         assert!(headers.get("Content-Length").is_none());
         let rs = String::from_utf8(body).unwrap();
-        assert!(rs.contains(r#""daemon":"dooraccess-go""#));
+        assert!(rs.contains(r#""daemon":"dooraccess-rs""#));
         assert!(rs.contains(r#""version":"v0.2.0-test""#));
         assert!(rs.ends_with('\n'));
     }
