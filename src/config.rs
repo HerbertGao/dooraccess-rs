@@ -329,15 +329,16 @@ fn strip_comment_trim(s: &str) -> Option<String> {
 }
 
 /// 解析 `[name]` 或 `[name "subname"]`，返回 (name, subname)。
+///
+/// 必须以 `[` 开头、以 `]` 结尾（字符级 strip，避免非 ASCII 行按字节切片 panic）。
 fn parse_section_header(s: &str) -> Result<(String, String), String> {
-    let bytes = s.as_bytes();
-    if s.len() < 3 || bytes[s.len() - 1] != b']' {
-        return Err(format!("invalid section header {s:?}"));
-    }
-    let inner = s[1..s.len() - 1].trim();
-    if inner.is_empty() {
-        return Err("empty section header".to_string());
-    }
+    let s = s.trim();
+    let inner = s
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .map(str::trim)
+        .filter(|inner| !inner.is_empty())
+        .ok_or_else(|| format!("invalid section header {s:?}"))?;
     if let Some(sp) = inner.find(' ') {
         // 首个空格分隔 name 与 subname；sp>0（inner 已 trim，不会前导空格）。
         if sp > 0 {
@@ -992,9 +993,12 @@ fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
     out
 }
 
-/// 与 `parse_ini` 一致：去注释/空白后解析 section 名；非 header 行返 `None`。
+/// 与 `parse_ini` 一致：去注释/空白后、须以 `[` 开头再解析 section；非 header 行返 `None`。
 fn ini_section_name(physical_line: &str) -> Option<String> {
     let stripped = strip_comment_trim(physical_line)?;
+    if !stripped.starts_with('[') {
+        return None;
+    }
     let (name, _sub) = parse_section_header(&stripped).ok()?;
     Some(name)
 }
@@ -1157,6 +1161,66 @@ port = 8080
         assert!(!got.contains("api = /old"));
         assert!(!got.contains("token = old-token"));
         assert!(got.contains("[listen]"));
+    }
+
+    #[test]
+    fn ini_section_name_does_not_treat_bracket_values_as_headers() {
+        assert_eq!(ini_section_name("ipaddr=[::1]"), None);
+        assert_eq!(ini_section_name("ipaddr = [::1]"), None);
+        assert_eq!(ini_section_name("[hass]"), Some("hass".to_string()));
+    }
+
+    #[test]
+    fn parse_section_header_rejects_non_header_and_no_panic_on_unicode() {
+        assert!(parse_section_header("ipaddr=[::1]").is_err());
+        assert!(parse_section_header("ipaddr = [::1]").is_err());
+        let unicode_suffix = "序]";
+        assert!(std::panic::catch_unwind(|| parse_section_header(unicode_suffix)).is_ok());
+        assert!(parse_section_header(unicode_suffix).is_err());
+        assert_eq!(ini_section_name(unicode_suffix), None);
+    }
+
+    #[test]
+    fn patch_hass_ipv6_literal_in_hass_does_not_close_section() {
+        let raw = "\
+[hass]
+ipaddr = [::1]
+port = 8123
+
+[video]
+forward = true
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/v6", "PLACEHOLDER");
+        assert!(got.contains("ipaddr = [::1]"));
+        let video_idx = got.find("[video]").expect("[video]");
+        let api_idx = got.find("api = /api/dooraccess/v6").expect("api");
+        let token_idx = got.find("token = PLACEHOLDER").expect("token");
+        assert!(api_idx < video_idx && token_idx < video_idx);
+
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_v6_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            format!(
+                "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n{raw}"
+            ),
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap();
+        persist_hass_handshake(path_str, "/api/dooraccess/v6", "PLACEHOLDER").unwrap();
+        let cfg = load_config(path_str).unwrap();
+        assert_eq!(cfg.hass.api, "/api/dooraccess/v6");
+        assert_eq!(cfg.hass.token, "PLACEHOLDER");
+        assert_eq!(cfg.hass.ipaddr, "[::1]");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
