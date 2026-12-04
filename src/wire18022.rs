@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(
             got.as_slice(),
             &want[..],
-            "build_stop_frame 逐字节须等于 Go BuildStopFrame"
+            "build_stop_frame 须与 golden 向量一致"
         );
 
         // 显式断言关键不变量（防回归漂移）。
@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(
             got.as_slice(),
             &want[..],
-            "build_start_frame 逐字节须等于 Go BuildStartFrame"
+            "build_start_frame 须与 golden 向量一致"
         );
         assert_eq!(got.len(), 36, "preview-start 帧总长须 36B");
         // length 字段小端 = 30。

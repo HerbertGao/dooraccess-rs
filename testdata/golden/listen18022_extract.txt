@@ -1,4 +1,4 @@
-# listen18022_extract.txt — extractTCPPayload L2 帧→payload golden（组 E，task 8.1，linux-only）。
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # SoT = Go internal/listen18022/listener_linux.go:extractTCPPayload（Ethernet/IPv4/TCP 头拆解）。
 # 行格式：extract|<framehex>|<payloadhex>|<srcip>|<dstip>|<srcport>|<dstport>
 #         extract_reject|<reason>|<framehex>

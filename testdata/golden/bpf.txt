@@ -1,4 +1,4 @@
-# bpf.txt — listen6672/listen18022 buildBPFFilter() → bpf.Assemble() 逐指令导出（组 E，task 6.2）。
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # 格式：<name>|<idx>|<op_hex>|<jt>|<jf>|<k_hex>（op 4 hex / k 8 hex，jt/jf 十进制）。
 # SoT = golang.org/x/net/bpf.Assemble；Rust src/bpf.rs 的 BPF_6672/BPF_18022 const 逐字段断言相等。
 bpf6672|0|0028|0|0|0000000c

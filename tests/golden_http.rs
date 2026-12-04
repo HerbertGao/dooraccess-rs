@@ -159,8 +159,7 @@ fn all_golden_fixtures_present() {
     ] {
         assert!(
             golden_file(name).exists(),
-            "missing golden fixture {name}; run `go test -tags export -run ExportGolden \
-             ./internal/http8080/` in dooraccess-go to regenerate"
+            "missing golden fixture {name}; see testdata/golden/EXCEPTIONS.md"
         );
     }
 }

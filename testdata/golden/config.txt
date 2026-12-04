@@ -1,4 +1,4 @@
-# config golden — SoT: Go local/dooraccess-go internal/config (ParseINI/LoadConfig/validateURI)
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # 块 '### CASE|<name>' ... '### END'; field|<path>|<val>; warning|<exact>; count|<what>|<n>;
 # validateuri|<uri>|<accept|reject>。INI 怪癖见 iniparser_test.go / config_test.go 同款 case。
 ### CASE|prod-shape

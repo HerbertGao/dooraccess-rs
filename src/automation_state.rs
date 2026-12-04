@@ -178,7 +178,7 @@ struct PersistedState {
 impl Persister {
     /// 构造一个 `Persister`。
     ///
-    ///   - `path`：state 文件绝对路径（生产 `/etc/dooraccess-go/automation.state`，落 /etc overlay）。
+    ///   - `path`：state 文件绝对路径（生产 `/etc/dooraccess/automation.state`，落 /etc overlay）。
     ///   - `value_source`：返回当前运行时两 flag 真值 `(auto_unlock, auto_hangup)` 的回调。
     ///     `persist` 每次读它取当前真值。
     ///   - `logf`：写失败 warning 日志钩子（`None` 安全）。

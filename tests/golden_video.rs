@@ -9,7 +9,7 @@
 //!     两个 NIL 边界）/ seq_header_tag / nalu_tag×4。
 //!
 //!   - `testdata/golden/video_rtcp.txt`：rr / sdes / rrsdes / bye ×3 组 SSRC
-//!     逐字节（CNAME 字面 `"dooraccess-go"`）。
+//!     逐字节（RTCP CNAME 字面 `"dooraccess-go"`）。
 //!
 //! 向量已 committed，本测试只读静态文件。
 

@@ -1,4 +1,4 @@
-# video preview wire golden — SoT: Go internal/video BuildStartFrame/BuildStopFrame + Validate{Start,Stop}Ack
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # start|<calleehex4>|<callerhex4>|<framehex36B>
 # stop|<calleehex4>|<callerhex4>|<framehex36B>
 # start_stop_diff|<calleehex4>|<callerhex4>|<comma-sep byte offsets>   （恰差 2 处：req 数字 + sep）

@@ -136,7 +136,7 @@ pub fn parse_uri(uri: &str) -> Result<(String, String, u16), UriError> {
 // result 码常量集
 // ---------------------------------------------------------------------------
 
-/// doorlink 内部 result code（int32 范围）。
+/// 安居宝 wire 协议内部 result code（int32 范围）。
 ///
 /// 无 result→中文消息表：daemon 响应 body 是 result int 十进制字符串，
 /// i18n 是 HA 端责任。本模块只暴露命名常量，不引入消息表。

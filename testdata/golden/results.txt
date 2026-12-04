@@ -1,4 +1,4 @@
-# result codes golden — SoT: Go local/dooraccess-go internal/codec results.go
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # <NAME>|<int-value>
 ResultOK|0
 ResultNoChange|1

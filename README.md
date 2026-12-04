@@ -1,13 +1,19 @@
 # dooraccess-rs
 
-安居宝可视门禁的 Rust 守护进程。运行于 OpenWrt，将门铃事件、开锁和门口视频接入 Home Assistant，用于替换原闭源门禁程序。仅支持安居宝。
+安居宝可视门禁守护进程，运行于 OpenWrt，将门铃事件、远程开锁与门口视频转发接入 [Home Assistant](https://www.home-assistant.io/)。配套 HACS 集成：[hacs-dooraccess](https://github.com/HerbertGao/hacs-dooraccess)。
 
-部署平台为 MikroTik hAP ac lite（RB952Ui-5ac2nD）。安居宝室外机的上行网线提供 24V passive PoE；该机型 ether1 接受 10–28V passive PoE，可由该网线供电，无需另接电源。CPU 为 QCA9533（MIPS 24Kc，大端，无 FPU），内存 64MB。发布产物为全静态、softfloat 的单文件二进制，体积约 570KB。
+仅支持安居宝设备。
+
+## 目标平台
+
+主要部署在 MikroTik hAP ac lite（RB952Ui-5ac2nD）：QCA9533（MIPS 24Kc 大端、无 FPU）、64MB RAM。安居宝室外机网线可提供 24V passive PoE；该机 ether1 接受 10–28V passive PoE，可由该网线供电。
+
+发布产物为全静态、softfloat 的单文件二进制（体积约 570KB，以 CI 构建为准）。
 
 ## 功能
 
 - 接收门铃事件并通知 Home Assistant
-- 开锁；可在门铃触发时自动开锁
+- 远程开锁；可在门铃触发时自动开锁
 - 将门口视频转发为 FLV，供 Home Assistant 拉取
 - 运行时切换自动开锁与自动挂断；状态持久化，重启后保留
 
@@ -17,9 +23,8 @@
 |---|---|
 | 配置与 HTTP 接口 | [docs/usage.md](docs/usage.md) |
 | 部署 | [docs/deploy.md](docs/deploy.md) |
-| 构建与开发约束 | [docs/develop.md](docs/develop.md) |
-
-在 hAP ac lite 上替换二进制、重启或修改启动项时，按 `dooraccess-go/DEPLOY.md` 执行。安装与回滚概览见 [package/README.md](package/README.md)。
+| 构建与开发 | [docs/develop.md](docs/develop.md) |
+| OpenWrt 安装包与 procd 脚本 | [package/README.md](package/README.md) |
 
 ## 配置示例
 
@@ -37,7 +42,7 @@ port = 8080
 sip = 01020000@192.0.2.20:18022
 
 [hass]
-api = http://192.0.2.30:8123
+api = http://192.0.2.30:8123/api/dooraccess/<id>     ; 完整 URL，path 以 HACS 集成为准
 token = <HA Long-Lived Token>
 
 [video]
@@ -49,7 +54,7 @@ auto_unlock = false
 auto_hangup = false
 ```
 
-字段说明见 [docs/usage.md](docs/usage.md)。
+字段说明见 [docs/usage.md](docs/usage.md)。`[hass].api` 须与 HACS 集成中显示的 URL 一致。
 
 ## 构建
 
@@ -58,8 +63,8 @@ make build
 make test
 ```
 
-MIPS 交叉构建见 [docs/develop.md](docs/develop.md)。
+MIPS 交叉构建见 [docs/develop.md](docs/develop.md)。生产部署请使用 GitHub Actions 发布的 MIPS 二进制，见 [package/README.md](package/README.md)。
 
 ## 状态
 
-v1.0.0 起已在 hAP ac lite 上以 procd 服务运行。门铃自动开锁已完成物理验证，Home Assistant 可接收视频。v1.0.1 修复约 16 秒后画面冻结的问题；该改动的长时间视频尚未在真机复测。
+v1.0.0 起在 hAP ac lite 上以 procd 服务运行。v1.0.1 修复约 16 秒后视频画面冻结的问题。

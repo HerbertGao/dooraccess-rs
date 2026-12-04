@@ -178,7 +178,7 @@ pub fn pick_non_loopback_ipv4(addrs: &[Ipv4Addr]) -> String {
 
 /// 拼接 HA push 目标 URL（`http://<host>:<port><api>`）。
 ///
-/// host 含 `:`（IPv6 字面量）时加 `[]` 包裹。doorlink 部署恒 IPv4 故通常不触发，
+/// host 含 `:`（IPv6 字面量）时加 `[]` 包裹。典型门禁网为 IPv4，通常不触发。
 /// 但保留 IPv6 分支避免未来 IPv6 HA 地址出错。
 pub fn build_url(host: &str, port: i64, api: &str) -> String {
     if host.contains(':') {

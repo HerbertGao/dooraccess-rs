@@ -1,4 +1,4 @@
-# video RTCP golden — SoT: Go internal/video buildRR/buildSDES/buildRRSDES/buildBYE（CNAME 字面 "dooraccess-go"，禁改名）
+# golden vectors — RTCP SDES CNAME literal "dooraccess-go" (outdoor video protocol; do not rename)
 # rr|<reporter_hex8>|<stream_hex8>|<pkthex>          （32B，length 字段=7）
 # sdes|<chunk_ssrc_hex8>|<pkthex>                    （CNAME item + 4-byte 对齐 padding）
 # rrsdes|<reporter_hex8>|<stream_hex8>|<pkthex>      （周期保活复合包）

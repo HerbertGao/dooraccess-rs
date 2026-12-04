@@ -1,4 +1,4 @@
-# wire_sender.txt — sender 帧字节 + 错误分类向量（组 E，task 8.1）。
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # SoT = Go internal/wire18022（Build*Frame / IsRetryableError）+ http8080.classifyWireErr 语义。
 # 行格式：frame|<kind>|<from>|<to>|<framehex>
 #         errclass|<kind>|<retryable bool>|<result_code>

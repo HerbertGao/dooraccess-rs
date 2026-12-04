@@ -1,4 +1,4 @@
-# uri golden — SoT: Go local/dooraccess-go internal/codec ParseURI（含 D5 IPv4 收紧）
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # ok|<uri>|<name>|<ip>|<port>     err|<uri>|<Format|NameLen|IPv4Only|Port>
 # 拒绝向量分类标注见 EXCEPTIONS.md §URI：
 #   01.2.3.4      → 双语言一致拒绝（Go net.ParseIP 自 1.17/CVE-2021-29923 拒 + Rust 拒）

@@ -53,8 +53,7 @@ fn read_golden_lines(name: &str) -> Vec<String> {
     let path = golden_file(name);
     assert!(
         path.exists(),
-        "missing golden fixture {name}; run `go test -tags export -run ExportGolden \
-         ./internal/http8080/` in dooraccess-go to regenerate"
+        "missing golden fixture {name}; see testdata/golden/EXCEPTIONS.md"
     );
     fs::read_to_string(path)
         .expect("read fixture")

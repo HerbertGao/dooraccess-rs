@@ -32,11 +32,11 @@ use dooraccess_rs::self_unlock;
 use dooraccess_rs::video;
 use dooraccess_rs::{automation_state, info, wire_sender};
 
-/// 主配置默认路径。
+/// 无 `--config` 时的默认路径（历史路径，向后兼容；生产 init 使用 `/etc/dooraccess/config.ini`）。
 const DEFAULT_CONFIG_PATH: &str = "/etc/dooraccess-go/config.ini";
 
-/// automation flag 持久 state 文件路径。必落 /etc
-/// （overlay→flash 持久；/tmp、/var 是 tmpfs 非真持久）。与 config.ini 同目录但独立。
+/// 无 `--state` 时的默认路径（同上；生产使用 `/etc/dooraccess/automation.state`）。
+/// 须落在 /etc overlay（持久）；与 config.ini 独立。
 const AUTOMATION_STATE_PATH: &str = "/etc/dooraccess-go/automation.state";
 
 fn main() {
@@ -72,7 +72,7 @@ pub fn main_impl<W: Write>(args: &[String], stderr: &mut W) -> i32 {
 
     logf(
         stderr,
-        &format!("starting dooraccess-rs (anjubao replica), config={config_path}"),
+        &format!("starting dooraccess-rs, config={config_path}"),
     );
 
     // ② config 加载。
