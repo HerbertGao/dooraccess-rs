@@ -9,6 +9,22 @@
 > 2026-06-13 打 v1.0.0 时 procd burn-in 约 1h（0 respawn）；≥72h 门槛经维护者豁免
 > （依据：灰度稳定运行 + procd reboot 自启验证）。详见 `D4_DECISION.md`。
 
+## v1.2.0 — 2026-12-04 — `PUT /hass` HACS 握手与 `[hass]` 配置持久化
+
+crate 版本升至 **1.2.0**（`CARGO_PKG_VERSION` 由启动 banner 与 `GET /info` 的 `version` 字段对外展示；对应 `main` 上 #24）。
+
+### 新增
+
+- `PUT /hass`：接受 HACS 集成下发的 JSON `{api, token}`，更新内存中的 Home Assistant 反向推送配置。
+- 握手成功后仅原子改写配置文件中的 `[hass]` 段 `api` / `token` 键；其余段与 `automation.state` 不受影响。
+- 段头解析与 `parse_ini` 对齐（支持行内注释；段头须以 `[` 起始，避免 `ipaddr=[::1]` 等值被误判为新段）。
+- 并发握手时的配置文件持久化串行化，避免交错写入。
+
+### Migration
+
+- v1.1.0 生产环境对 `PUT /hass` 返回 **405**；升级本版本后，**hacs-dooraccess 0.5.0** 配置流握手可正常工作（#24）。
+- 除此握手路径外，HTTP API 与配置契约无破坏性变更；除成功握手后写入 `[hass]` 的 `api` / `token` 外，无状态迁移。
+
 ## v1.1.0 — 2026-12-04 — `GET /info` 契约、文档与 CI 维护
 
 crate 版本升至 **1.1.0**（`CARGO_PKG_VERSION` 由启动 banner 与 `GET /info` 的 `version` 字段对外展示；此前 v1.0.1 tag 时 manifest 仍为 1.0.0）。
