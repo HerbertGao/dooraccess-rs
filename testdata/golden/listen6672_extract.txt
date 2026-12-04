@@ -1,4 +1,4 @@
-# listener golden — TCP extract (linux export; see EXCEPTIONS.md)
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # SoT = Go internal/listen6672/listener_linux.go:extractUDPPayload（Ethernet/IPv4/UDP 头拆解）。
 # 行格式：extract|<framehex>|<payloadhex>|<srcip>|<srcport>
 #         extract_reject|<reason>|<framehex>

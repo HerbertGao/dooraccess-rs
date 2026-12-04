@@ -1,4 +1,4 @@
-# golden vectors — committed SoT; refresh via CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # encode|<in-ascii>|<out-hex4>   decode|<in-hex4>|<out-ascii8>   encode_err|<in>|<sentinel>
 encode|12340000|12340000
 encode|12345678|12345678

@@ -1,4 +1,4 @@
-# golden vectors — committed SoT; refresh via CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # 见 EXCEPTIONS.md §wire（双分隔符 &query=/&query* + ValidateResponse 711 byte0=0x00）。
 preview||07b8180000007265713d3730352671756572793d00000100000003000001
 unlock_a|12345678|12340000|07b81e0000007265713d3731302671756572793d12345678123400000100000003000000

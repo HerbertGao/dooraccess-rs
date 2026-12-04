@@ -153,10 +153,7 @@ pub fn is_retryable_error(err: &WireError) -> bool {
         }
     }
     let msg = err.to_string();
-    if msg.contains("connection reset") || msg.contains("broken pipe") {
-        return true;
-    }
-    false
+    msg.contains("connection reset") || msg.contains("broken pipe")
 }
 
 // ---------------------------------------------------------------------------

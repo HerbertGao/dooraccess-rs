@@ -1822,7 +1822,7 @@ struct GoJsonScan<'a> {
     i: usize,
 }
 
-impl<'a> GoJsonScan<'a> {
+impl GoJsonScan<'_> {
     fn peek(&self) -> Option<u8> {
         self.b.get(self.i).copied()
     }

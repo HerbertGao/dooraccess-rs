@@ -159,7 +159,7 @@ fn all_golden_fixtures_present() {
     ] {
         assert!(
             golden_file(name).exists(),
-            "missing golden fixture {name}; re-export per testdata/golden/EXCEPTIONS.md / CI golden-drift job"
+            "missing golden fixture {name}; see testdata/golden/EXCEPTIONS.md"
         );
     }
 }

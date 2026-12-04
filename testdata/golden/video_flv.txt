@@ -1,4 +1,4 @@
-# golden vectors — committed SoT; refresh via CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # flv_header||<hex>                                  （9B header + 4B PreviousTagSize0 = 13B）
 # avc_config|<spshex>|<ppshex>|<cfghex 或 NIL>       （SPS<4B 或 PPS<1B → NIL）
 # seq_header_tag|<spshex>|<ppshex>|<ts>|<taghex>

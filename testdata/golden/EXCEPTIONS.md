@@ -4,12 +4,12 @@
 遇 spec 与本表冲突时**必须以本表（实测）为准**。详见 `design.md` D2、`spec.md`
 「需求:golden parity 机制与 SoT 治理」。
 
-committed 的 `testdata/golden/` 向量由 CI **golden-drift** job 与参考实现的 `export_golden`
-测试输出逐字节对齐（见 `.github/workflows/ci.yml`）。维护者更新向量时运行同套 export，
-再提交 diff；Rust 实现须与 committed 向量一致，遇本表登记的实测例外以本表为准。
+`testdata/golden/` 为本仓**真值（Rust-owned fixtures）**：`tests/golden_*.rs` 与
+`cargo test` 在 CI `check (host)` 中逐字节守护。修改协议行为时须同步改向量文件并跑全套
+golden 测试。
 
-> 历史注记：早期向量部分来自参考实现仓内 `*_test.go` 锚点与 export 推导；接通 CI export
-> 后，**任何差异以 fresh export 为准**。
+> 历史注记：向量最初自历史 Go 实现 export 导入；Go 已非生产参考实现，**不再**与
+> dooraccess-go 仓库 CI 对拍。
 
 ---
 
@@ -149,15 +149,15 @@ Rust 已对齐**部署目标 int32 语义**（非 64-bit host）：
 
 ## §listeners — listen6672 / listen18022 / BPF / wire_sender 向量（组 E，port-rust-listeners-unlock）
 
-向量文件 `bpf.txt` / `listen*.txt` / `wire_sender.txt` 由 CI golden-drift 的 export
-（含 linux-only extract）生成并落盘；维护时以 fresh export 与 committed 逐字节 diff 为准。
+向量文件 `bpf.txt` / `listen*.txt` / `wire_sender.txt` 已 committed 在仓内；维护时改
+实现后更新对应 `.txt` 并跑 `tests/golden_listeners.rs` / `tests/golden_bpf.rs` 等。
 
 ### ① BPF const 双写互验 + 端口 k 值（D-D：烤 const 不移植汇编器）
 
 - **SoT**：`golang.org/x/net/bpf.Assemble`（Go `buildBPFFilter` 的 `[]bpf.Instruction`）。
 - `bpf.txt` 同时含 `bpf6672`（11 条）+ `bpf18022`（13 条）两段；listen6672 与 listen18022
   两个 export test **各自写完整 bpf.txt**（互镜像，幂等内容一致）——改任一 filter 须同步两处
-  镜像，否则两包写出的 bpf.txt 不一致、drift gate diff 即 fail（双写互验）。
+  镜像，否则两包写出的 bpf.txt 不一致、golden 测试即 fail（双写互验）。
 - 端口烤为 const：6672=`0x1a10`（`bpf6672[8].k`）、18022=`0x4666`（`bpf18022[8].k` 源端口 +
   `bpf18022[10].k` 目的端口，src 或 dst = 18022 都接受）。Rust `bpf::BPF_6672`/`BPF_18022`
   对 `bpf.txt` 逐字段（op/jt/jf/k）断言相等（`tests/golden_bpf.rs`）；若不一致即组 A 烤错。
@@ -170,12 +170,10 @@ Rust 已对齐**部署目标 int32 语义**（非 64-bit host）：
   的漏分类 bug）。`listen6672.txt` 三值各一帧 + 呼梯 0x90 一帧（→ elevator_key），Rust `classify`
   对每帧的 `EventKind.as_str()` 断言等于 Go `kind.String()`（`tests/golden_listeners.rs`）。
 
-### ③ extract 向量是 linux-only Go 导出（Rust extract 跨平台）
+### ③ extract 向量（Rust extract 跨平台）
 
-- Go `extractUDPPayload` / `extractTCPPayload` 定义在 `listener_linux.go`（`//go:build linux`），
-  故 `*_extract.txt` 经 Docker linux 容器导出；CI `golden-drift` job 在 ubuntu(linux) runner
-  上原生重导。Rust `extract_udp_payload` / `extract_tcp_payload` 是跨平台 `pub fn`（无 cfg 门），
-  host `cargo test` 读已 committed 的静态 fixture 即可断言（无需 linux）。
+- `*_extract.txt` 为 committed 静态 fixture。Rust `extract_udp_payload` /
+  `extract_tcp_payload` 是跨平台 `pub fn`（无 cfg 门），host `cargo test` 直接断言。
 
 ### ④ wire_sender 错误分类（classifyWireErr 语义复刻）
 

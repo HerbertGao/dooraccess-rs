@@ -1,4 +1,4 @@
-# HTTP parser golden — committed SoT; CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # parse_ok|name|REQUEST_HEX|METHOD|PATH|HOST
 # parse_reject|name|REQUEST_HEX|STATUS
 parse_ok|get-info|474554202f6563686f20485454502f312e310d0a486f73743a20782e783a383038300d0a557365722d4167656e743a20746573740d0a0d0a|GET|/echo|x.x:8080

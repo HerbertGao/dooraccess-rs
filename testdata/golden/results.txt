@@ -1,4 +1,4 @@
-# golden vectors — committed SoT; refresh via CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # <NAME>|<int-value>
 ResultOK|0
 ResultNoChange|1

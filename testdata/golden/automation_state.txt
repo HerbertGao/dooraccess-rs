@@ -1,4 +1,4 @@
-# golden vectors — committed SoT; refresh via CI golden-drift export
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # 块格式见 export_golden_test.go 头注释；INPUT_HEX/OUTPUT_HEX 为逐字节真值。
 ### CASE|basic-tf
 KIND|parse_ok

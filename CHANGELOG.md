@@ -8,6 +8,7 @@
 ### 变更
 
 - `GET /info` 的 `daemon` 由 `"dooraccess-go"` 改为 `"dooraccess-rs"`（与当前守护进程一致；配套 HACS 集成单独更新）。
+- 移除 CI `golden-drift` job（不再对拍私有 dooraccess-go）；`testdata/golden/` 由本仓 `cargo test` 守护。
 
 > **v1.0.0 闸门说明**：原定真机转正 + procd burn-in（≥72h）通过后才打 tag。
 > 2026-06-13 打 v1.0.0 时 procd burn-in 约 1h（0 respawn）；≥72h 门槛经维护者豁免

@@ -1,4 +1,4 @@
-# listener golden — ParseFrame / Classify (see EXCEPTIONS.md)
+# golden vectors — Rust-owned fixture (see EXCEPTIONS.md)
 # SoT = Go internal/listen6672（ParseFrame / Classify / BuildNumberQueryResponse）。
 # 行格式见各 tag。响铃 byte19 = 0x8c/0x94/0x95 三值各一帧 + 呼梯 0x90 一帧（锚 Go parser.go:88 多值识别）。
 # L2 帧→payload 抽取（extractUDPPayload）是 linux-only，见 listen6672_extract.txt。
