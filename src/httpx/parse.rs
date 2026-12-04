@@ -4,7 +4,7 @@ use std::io::{self, BufRead};
 
 use super::{
     canonical_mime_header_key, Header, HttpProtocolError, ReadRequestError, ReadRequestResult,
-    Request, Url, METHOD_GET, METHOD_POST, STATUS_BAD_GATEWAY, STATUS_BAD_REQUEST,
+    Request, Url, METHOD_GET, METHOD_POST, METHOD_PUT, STATUS_BAD_GATEWAY, STATUS_BAD_REQUEST,
     STATUS_METHOD_NOT_ALLOWED, STATUS_PAYLOAD_TOO_LARGE, STATUS_REQUEST_HEADER_TOO_BIG,
     STATUS_UPGRADE_REQUIRED, STATUS_URI_TOO_LONG,
 };
@@ -33,7 +33,7 @@ pub fn read_request<R: BufRead>(
         )
         .into());
     }
-    if method != METHOD_GET && method != METHOD_POST {
+    if method != METHOD_GET && method != METHOD_POST && method != METHOD_PUT {
         return Err(HttpProtocolError::new(
             STATUS_METHOD_NOT_ALLOWED,
             format!("unsupported method: {method}"),

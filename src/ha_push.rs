@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::Ipv4Addr;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use crate::config::Config;
@@ -24,9 +25,12 @@ impl fmt::Display for NotConfiguredError {
 
 impl std::error::Error for NotConfiguredError {}
 
+/// 运行时可更新的共享配置（`PUT /hass` 与 push client 共用）。
+pub type SharedConfig = Arc<RwLock<Config>>;
+
 /// 反向 push HTTP 客户端。
 pub struct HaPushClient {
-    cfg: Config,
+    cfg: SharedConfig,
     http: Client,
     logf: Option<LogFn>,
 }
@@ -34,6 +38,11 @@ pub struct HaPushClient {
 impl HaPushClient {
     /// 用默认 5s timeout 构造 Client。
     pub fn new(cfg: Config, logf: Option<LogFn>) -> Self {
+        Self::with_shared(Arc::new(RwLock::new(cfg)), logf)
+    }
+
+    /// 与 control server 共享同一份 `Arc<RwLock<Config>>`（握手后立即生效）。
+    pub fn with_shared(cfg: SharedConfig, logf: Option<LogFn>) -> Self {
         Self {
             cfg,
             http: Client {
@@ -51,7 +60,8 @@ impl HaPushClient {
 
     /// 同步发一次反向 push（JSON body + Bearer auth）。
     pub fn push(&self, event: &str, fields: &BTreeMap<String, String>) -> Result<(), PushError> {
-        if self.cfg.hass.api.is_empty() {
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
+        if cfg.hass.api.is_empty() {
             self.logf("HA Push skipped: api not configured");
             return Err(PushError::NotConfigured(NotConfiguredError));
         }
@@ -68,15 +78,11 @@ impl HaPushClient {
             String::from_utf8_lossy(&body_bytes)
         ));
 
-        let target = build_url(
-            &self.cfg.hass.ipaddr,
-            self.cfg.hass.port,
-            &self.cfg.hass.api,
-        );
+        let target = build_url(&cfg.hass.ipaddr, cfg.hass.port, &cfg.hass.api);
         let mut req =
             new_request(METHOD_POST, &target, Some(&body_bytes)).map_err(PushError::Request)?;
         req.set_header("Content-Type", "application/json");
-        req.set_header("Authorization", &format!("Bearer {}", self.cfg.hass.token));
+        req.set_header("Authorization", &format!("Bearer {}", cfg.hass.token));
 
         let resp = self.http.do_request(&req).map_err(|e| {
             self.logf(&format!("HA Push failed: {e}"));
@@ -95,21 +101,24 @@ impl HaPushClient {
 
     /// 启动诊断 push（body 字母序基线：event, video_format, video_forward, wwan）。
     pub fn push_diagnosis(&self) -> Result<(), PushError> {
-        let video_forward = if self.cfg.video.forward { "1" } else { "0" };
-        let mut wwan = discover_ha_facing_ip(&self.cfg.hass.ipaddr, self.cfg.hass.port);
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
+        let video_forward = if cfg.video.forward { "1" } else { "0" };
+        let mut wwan = discover_ha_facing_ip(&cfg.hass.ipaddr, cfg.hass.port);
         if wwan.is_empty() {
-            wwan = lookup_wwan(&self.cfg.iface);
+            wwan = lookup_wwan(&cfg.iface);
         }
         let mut fields = BTreeMap::new();
         fields.insert("video_forward".into(), video_forward.to_string());
-        fields.insert("video_format".into(), self.cfg.video.format.clone());
+        fields.insert("video_format".into(), cfg.video.format.clone());
         fields.insert("wwan".into(), wwan);
+        drop(cfg);
         self.push("diagnosis", &fields)
     }
 
     /// 通过「假装连 HA」找出 OS 选的源 IPv4（家庭网卡 IP）。
     pub fn discover_ha_facing_ip(&self) -> String {
-        discover_ha_facing_ip(&self.cfg.hass.ipaddr, self.cfg.hass.port)
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
+        discover_ha_facing_ip(&cfg.hass.ipaddr, cfg.hass.port)
     }
 }
 

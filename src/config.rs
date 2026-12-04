@@ -329,15 +329,16 @@ fn strip_comment_trim(s: &str) -> Option<String> {
 }
 
 /// 解析 `[name]` 或 `[name "subname"]`，返回 (name, subname)。
+///
+/// 必须以 `[` 开头、以 `]` 结尾（字符级 strip，避免非 ASCII 行按字节切片 panic）。
 fn parse_section_header(s: &str) -> Result<(String, String), String> {
-    let bytes = s.as_bytes();
-    if s.len() < 3 || bytes[s.len() - 1] != b']' {
-        return Err(format!("invalid section header {s:?}"));
-    }
-    let inner = s[1..s.len() - 1].trim();
-    if inner.is_empty() {
-        return Err("empty section header".to_string());
-    }
+    let s = s.trim();
+    let inner = s
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .map(str::trim)
+        .filter(|inner| !inner.is_empty())
+        .ok_or_else(|| format!("invalid section header {s:?}"))?;
     if let Some(sp) = inner.find(' ') {
         // 首个空格分隔 name 与 subname；sp>0（inner 已 trim，不会前导空格）。
         if sp > 0 {
@@ -868,6 +869,167 @@ pub fn load_config(path: &str) -> Result<Config, ConfigError> {
 }
 
 // ===========================================================================
+// [hass] 握手持久化（原子写；不碰 automation state 与其它 section）
+// ===========================================================================
+
+use std::path::Path;
+use std::sync::Mutex;
+
+/// 串行化 `persist_hass_handshake` 读-改-写 + `.tmp` 原子写（并发 PUT /hass 不致互踩 temp）。
+static HASS_HANDSHAKE_PERSIST: Mutex<()> = Mutex::new(());
+
+/// HACS `PUT /hass` 后把 `api` / `token` 写入 `config.ini` 的 `[hass]`（temp + rename）。
+///
+/// 仅替换或追加 `api` / `token` 行；保留 `ipaddr` / `port` 及文件其余内容。
+/// 文件或 `[hass]` 不存在时追加最小 section。
+pub fn persist_hass_handshake(path: &str, api: &str, token: &str) -> io::Result<()> {
+    let _persist_guard = HASS_HANDSHAKE_PERSIST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let path = Path::new(path);
+    let content = match fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let patched = patch_hass_section(&content, api, token);
+    write_config_atomic(path, patched.as_bytes())
+}
+
+/// 同目录 `path.tmp` 覆盖写 → `rename` 到 `path`（与 automation state 同款）。
+fn write_config_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = Path::new(&tmp);
+    fs::write(tmp, data)?;
+    if let Err(e) = fs::rename(tmp, path) {
+        let _ = fs::remove_file(tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
+    let api_line = format!("api = {}", ini_format_value(api));
+    let token_line = format!("token = {}", ini_format_value(token));
+
+    let mut out = String::new();
+    let mut in_hass = false;
+    let mut seen_hass_header = false;
+    let mut seen_api = false;
+    let mut seen_token = false;
+
+    let flush_missing_hass_keys = |out: &mut String, seen_api: &mut bool, seen_token: &mut bool| {
+        if !*seen_api {
+            out.push_str(&api_line);
+            out.push('\n');
+            *seen_api = true;
+        }
+        if !*seen_token {
+            out.push_str(&token_line);
+            out.push('\n');
+            *seen_token = true;
+        }
+    };
+
+    for line in content.split_inclusive('\n') {
+        let physical = line.trim_end_matches(['\r', '\n']);
+        if let Some(section_name) = ini_section_name(physical) {
+            if in_hass {
+                flush_missing_hass_keys(&mut out, &mut seen_api, &mut seen_token);
+                in_hass = false;
+            }
+            if section_name.eq_ignore_ascii_case("hass") {
+                in_hass = true;
+                seen_hass_header = true;
+                seen_api = false;
+                seen_token = false;
+            }
+            out.push_str(line);
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+
+        if in_hass {
+            if let Some(logical) = strip_comment_trim(physical) {
+                if ini_line_key(&logical) == Some("api") {
+                    out.push_str(&api_line);
+                    out.push('\n');
+                    seen_api = true;
+                    continue;
+                }
+                if ini_line_key(&logical) == Some("token") {
+                    out.push_str(&token_line);
+                    out.push('\n');
+                    seen_token = true;
+                    continue;
+                }
+            }
+        }
+
+        out.push_str(line);
+        if !line.is_empty() && !line.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+
+    if in_hass {
+        flush_missing_hass_keys(&mut out, &mut seen_api, &mut seen_token);
+    }
+
+    if !seen_hass_header {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("[hass]\n");
+        out.push_str(&api_line);
+        out.push('\n');
+        out.push_str(&token_line);
+        out.push('\n');
+    }
+
+    out
+}
+
+/// 与 `parse_ini` 一致：去注释/空白后、须以 `[` 开头再解析 section；非 header 行返 `None`。
+fn ini_section_name(physical_line: &str) -> Option<String> {
+    let stripped = strip_comment_trim(physical_line)?;
+    if !stripped.starts_with('[') {
+        return None;
+    }
+    let (name, _sub) = parse_section_header(&stripped).ok()?;
+    Some(name)
+}
+
+fn ini_line_key(line: &str) -> Option<&str> {
+    if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+        return None;
+    }
+    let eq = line.find('=')?;
+    let key = line[..eq].trim();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key)
+    }
+}
+
+fn ini_format_value(value: &str) -> String {
+    let needs_quote = value.is_empty()
+        || value
+            .chars()
+            .any(|c| c.is_ascii_whitespace() || c == ';' || c == '#' || c == '"');
+    if needs_quote {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+// ===========================================================================
 // validate_uri（手写字符扫描；与 codec.parse_uri 两套独立实现）
 // ===========================================================================
 
@@ -970,6 +1132,191 @@ pub fn validate_uri(uri: &str) -> Result<(), String> {
         return Err(format!("port {port_str:?} out of range"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod hass_persist_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn patch_hass_updates_api_token_preserves_ipaddr() {
+        let raw = "\
+sip = x@1.1.1.1:1
+
+[hass]
+ipaddr = 10.0.0.5
+port = 8123
+api = /old
+token = old-token
+
+[listen]
+port = 8080
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/new-id", "FAKE.LLT.PLACEHOLDER");
+        assert!(got.contains("ipaddr = 10.0.0.5"));
+        assert!(got.contains("port = 8123"));
+        assert!(got.contains("api = /api/dooraccess/new-id"));
+        assert!(got.contains("token = FAKE.LLT.PLACEHOLDER"));
+        assert!(!got.contains("api = /old"));
+        assert!(!got.contains("token = old-token"));
+        assert!(got.contains("[listen]"));
+    }
+
+    #[test]
+    fn ini_section_name_does_not_treat_bracket_values_as_headers() {
+        assert_eq!(ini_section_name("ipaddr=[::1]"), None);
+        assert_eq!(ini_section_name("ipaddr = [::1]"), None);
+        assert_eq!(ini_section_name("[hass]"), Some("hass".to_string()));
+    }
+
+    #[test]
+    fn parse_section_header_rejects_non_header_and_no_panic_on_unicode() {
+        assert!(parse_section_header("ipaddr=[::1]").is_err());
+        assert!(parse_section_header("ipaddr = [::1]").is_err());
+        let unicode_suffix = "序]";
+        assert!(std::panic::catch_unwind(|| parse_section_header(unicode_suffix)).is_ok());
+        assert!(parse_section_header(unicode_suffix).is_err());
+        assert_eq!(ini_section_name(unicode_suffix), None);
+    }
+
+    #[test]
+    fn patch_hass_ipv6_literal_in_hass_does_not_close_section() {
+        let raw = "\
+[hass]
+ipaddr = [::1]
+port = 8123
+
+[video]
+forward = true
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/v6", "PLACEHOLDER");
+        assert!(got.contains("ipaddr = [::1]"));
+        let video_idx = got.find("[video]").expect("[video]");
+        let api_idx = got.find("api = /api/dooraccess/v6").expect("api");
+        let token_idx = got.find("token = PLACEHOLDER").expect("token");
+        assert!(api_idx < video_idx && token_idx < video_idx);
+
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_v6_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            format!(
+                "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n{raw}"
+            ),
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap();
+        persist_hass_handshake(path_str, "/api/dooraccess/v6", "PLACEHOLDER").unwrap();
+        let cfg = load_config(path_str).unwrap();
+        assert_eq!(cfg.hass.api, "/api/dooraccess/v6");
+        assert_eq!(cfg.hass.token, "PLACEHOLDER");
+        assert_eq!(cfg.hass.ipaddr, "[::1]");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn patch_hass_closes_before_section_header_with_inline_comment() {
+        let raw = "\
+[hass]
+ipaddr = 10.0.0.5
+
+[video] ; next section
+forward = true
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/x", "PLACEHOLDER");
+        let video_idx = got.find("[video]").expect("[video] header");
+        let api_idx = got.find("api = /api/dooraccess/x").expect("api line");
+        let token_idx = got.find("token = PLACEHOLDER").expect("token line");
+        assert!(
+            api_idx < video_idx && token_idx < video_idx,
+            "hass keys must be inserted before [video], not into following section:\n{got}"
+        );
+        assert!(!got.contains("forward = true\napi = "));
+    }
+
+    #[test]
+    fn persist_hass_handshake_serializes_concurrent_writes() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_race_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n[hass]\nipaddr = 10.0.0.1\nport = 8123\napi =\ntoken =\n",
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap().to_string();
+        let path_arc = Arc::new(path_str);
+        let mut handles = Vec::new();
+        for i in 0..24 {
+            let p = Arc::clone(&path_arc);
+            handles.push(thread::spawn(move || {
+                persist_hass_handshake(
+                    p.as_str(),
+                    &format!("/api/dooraccess/{i}"),
+                    &format!("PLACEHOLDER-{i}"),
+                )
+                .unwrap();
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let cfg = load_config(path_arc.as_str()).unwrap();
+        assert!(cfg.hass.api.starts_with("/api/dooraccess/"));
+        let suffix = cfg
+            .hass
+            .api
+            .strip_prefix("/api/dooraccess/")
+            .expect("api suffix");
+        let n: u32 = suffix.parse().expect("numeric suffix");
+        assert_eq!(cfg.hass.token, format!("PLACEHOLDER-{n}"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn persist_hass_handshake_roundtrip_reload() {
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_persist_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n[hass]\nipaddr = 10.0.0.1\nport = 8123\napi =\ntoken =\n",
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap();
+        persist_hass_handshake(path_str, "/api/dooraccess/abc", "PLACEHOLDER-TOKEN").unwrap();
+        let cfg = load_config(path_str).unwrap();
+        assert_eq!(cfg.hass.api, "/api/dooraccess/abc");
+        assert_eq!(cfg.hass.token, "PLACEHOLDER-TOKEN");
+        assert_eq!(cfg.hass.ipaddr, "10.0.0.1");
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]

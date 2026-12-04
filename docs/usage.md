@@ -25,8 +25,10 @@ port = 8080
 sip = 01020000@192.0.2.20:18022
 
 [hass]
-api = http://192.0.2.30:8123/api/dooraccess/<id>     ; 完整 URL，path 以 HACS 集成为准
-token = <HA Long-Lived Token>
+ipaddr = 192.0.2.30                      ; Home Assistant 主机（反向 push 目标）
+port = 8123
+api = /api/dooraccess/<id>               ; HACS 回调 path（可由 PUT /hass 握手写入）
+token = <HA Long-Lived Token>            ; 反向 push 的 Bearer 令牌（可由握手写入）
 
 [video]
 forward = true
@@ -41,7 +43,7 @@ auto_hangup = false
 
 `[station "N"]` 为允许控制的室外机列表。`POST /video/start` 中的室外机 URI 必须位于该列表内。
 
-`[hass]` 用于向 Home Assistant 推送门铃、开锁与自动化状态。`api` 为 HACS 集成提供的完整 URL（含 path）；`token` 为 Long-Lived Access Token。
+`[hass]` 用于向 Home Assistant 反向推送门铃、开锁与自动化状态。`ipaddr` / `port` 为 HA 主机；`api` 为 HACS 集成回调 path（与集成中显示的 URL path 一致）。推荐在 HACS 集成完成配置时由 `PUT /hass` 自动写入 `api` 与 `token`（hacs-dooraccess v0.5.0 握手）；也可手工编辑 `ipaddr` / `port` / `api` / `token` 作为回退。握手只更新 `api` 与 `token`，不修改其它 section，也不写入 automation 状态文件。`token` 为 Long-Lived Access Token。
 
 `[automation]` 为出厂默认值。运行时经 HTTP 修改的开关以状态文件为准。
 
@@ -60,6 +62,7 @@ auto_hangup = false
 | 方法 / 路径 | 作用 |
 |---|---|
 | `GET /info` | 探活。返回品牌、室内机、室外机及视频转发状态 |
+| `PUT /hass` | HACS 握手：请求体 `{"api":"<回调路径>","token":"<LLT>"}`，成功返回 `{"result":0,"api":"<路径>"}` 并持久化到 `config.ini` 的 `[hass]` |
 | `POST /unlock` | 开锁 |
 | `POST /auto_unlock` | 切换门铃自动开锁。请求体为 `{"on": true}` 或 `{"on": false}`，结果写入状态文件 |
 | `POST /auto_hangup` | 切换自动挂断，同样写入状态文件 |
