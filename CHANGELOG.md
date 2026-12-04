@@ -5,14 +5,35 @@
 
 ## Unreleased
 
-### 变更
-
-- `GET /info` 的 `daemon` 由 `"dooraccess-go"` 改为 `"dooraccess-rs"`（与当前守护进程一致；配套 HACS 集成单独更新）。
-- 移除 CI `golden-drift` job（不再对拍私有 dooraccess-go）；`testdata/golden/` 由本仓 `cargo test` 守护。
-
 > **v1.0.0 闸门说明**：原定真机转正 + procd burn-in（≥72h）通过后才打 tag。
 > 2026-06-13 打 v1.0.0 时 procd burn-in 约 1h（0 respawn）；≥72h 门槛经维护者豁免
 > （依据：灰度稳定运行 + procd reboot 自启验证）。详见 `D4_DECISION.md`。
+
+## v1.1.0 — 2026-12-04 — `GET /info` 契约、文档与 CI 维护
+
+crate 版本升至 **1.1.0**（`CARGO_PKG_VERSION` 由启动 banner 与 `GET /info` 的 `version` 字段对外展示；此前 v1.0.1 tag 时 manifest 仍为 1.0.0）。
+
+### 变更
+
+- `GET /info` 的 `daemon` 由 `"dooraccess-go"` 改为 `"dooraccess-rs"`（与当前守护进程一致）。
+- 移除 CI `golden-drift` job（不再对拍私有 dooraccess-go）；`testdata/golden/` 由本仓 `cargo test` 守护。
+- 文档：README 拆分至 `docs/`、示例改用占位号码；措辞整理并说明 hAP ac lite 选型；去除遗留 Go/doorlink 表述（`D4_DECISION.md`、`package/README.md`、`docs/deploy.md` 等）。
+- Clippy 清理（`needless_borrows_for_generic_args` 等），无行为变更。
+
+### CI
+
+- `actions/checkout` 6 → 7（#16）
+- `actions/cache` 5 → 6（#17）
+- `actions/setup-go` 6 → 7（#18）
+
+### 依赖
+
+- `libc` 0.2.186 → 0.2.191（#19、#20、#21）
+
+### Migration
+
+- `GET /info` 现报告 `daemon: "dooraccess-rs"`。须同步更新配套 Home Assistant 集成（[HerbertGao/hacs-dooraccess#3](https://github.com/HerbertGao/hacs-dooraccess/pull/3)）；旧 Go daemon 不再受支持。
+- HTTP API 与配置契约除此标识外无破坏性变更；无状态迁移。
 
 ## v1.0.1 — 2026-06-16 — 视频转发推流维持 + 消费端断开 teardown
 
