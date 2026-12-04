@@ -869,13 +869,12 @@ fn handle_hass(st: &ServerInner, w: &mut dyn ResponseWriter, r: &Request) {
         let mut cfg = st.cfg.write().unwrap_or_else(|e| e.into_inner());
         cfg.hass.api = api.clone();
         cfg.hass.token = token.clone();
-    }
-
-    if let Some(path) = &st.config_path {
-        if let Err(e) = persist_hass_handshake(path, &api, &token) {
-            crate::log::log_line(&format!(
-                "config: hass handshake persist failed (in-memory updated): {e}"
-            ));
+        if let Some(path) = &st.config_path {
+            if let Err(e) = persist_hass_handshake(path, &api, &token) {
+                crate::log::log_line(&format!(
+                    "config: hass handshake persist failed (in-memory updated): {e}"
+                ));
+            }
         }
     }
 

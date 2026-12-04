@@ -872,12 +872,19 @@ pub fn load_config(path: &str) -> Result<Config, ConfigError> {
 // ===========================================================================
 
 use std::path::Path;
+use std::sync::Mutex;
+
+/// 串行化 `persist_hass_handshake` 读-改-写 + `.tmp` 原子写（并发 PUT /hass 不致互踩 temp）。
+static HASS_HANDSHAKE_PERSIST: Mutex<()> = Mutex::new(());
 
 /// HACS `PUT /hass` 后把 `api` / `token` 写入 `config.ini` 的 `[hass]`（temp + rename）。
 ///
 /// 仅替换或追加 `api` / `token` 行；保留 `ipaddr` / `port` 及文件其余内容。
 /// 文件或 `[hass]` 不存在时追加最小 section。
 pub fn persist_hass_handshake(path: &str, api: &str, token: &str) -> io::Result<()> {
+    let _persist_guard = HASS_HANDSHAKE_PERSIST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = Path::new(path);
     let content = match fs::read_to_string(path) {
         Ok(c) => c,
@@ -925,13 +932,13 @@ fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
     };
 
     for line in content.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\r', '\n']).trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        let physical = line.trim_end_matches(['\r', '\n']);
+        if let Some(section_name) = ini_section_name(physical) {
             if in_hass {
                 flush_missing_hass_keys(&mut out, &mut seen_api, &mut seen_token);
                 in_hass = false;
             }
-            if trimmed.eq_ignore_ascii_case("[hass]") {
+            if section_name.eq_ignore_ascii_case("hass") {
                 in_hass = true;
                 seen_hass_header = true;
                 seen_api = false;
@@ -944,17 +951,21 @@ fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
             continue;
         }
 
-        if in_hass && ini_line_key(trimmed) == Some("api") {
-            out.push_str(&api_line);
-            out.push('\n');
-            seen_api = true;
-            continue;
-        }
-        if in_hass && ini_line_key(trimmed) == Some("token") {
-            out.push_str(&token_line);
-            out.push('\n');
-            seen_token = true;
-            continue;
+        if in_hass {
+            if let Some(logical) = strip_comment_trim(physical) {
+                if ini_line_key(&logical) == Some("api") {
+                    out.push_str(&api_line);
+                    out.push('\n');
+                    seen_api = true;
+                    continue;
+                }
+                if ini_line_key(&logical) == Some("token") {
+                    out.push_str(&token_line);
+                    out.push('\n');
+                    seen_token = true;
+                    continue;
+                }
+            }
         }
 
         out.push_str(line);
@@ -979,6 +990,13 @@ fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
     }
 
     out
+}
+
+/// 与 `parse_ini` 一致：去注释/空白后解析 section 名；非 header 行返 `None`。
+fn ini_section_name(physical_line: &str) -> Option<String> {
+    let stripped = strip_comment_trim(physical_line)?;
+    let (name, _sub) = parse_section_header(&stripped).ok()?;
+    Some(name)
 }
 
 fn ini_line_key(line: &str) -> Option<&str> {
@@ -1139,6 +1157,75 @@ port = 8080
         assert!(!got.contains("api = /old"));
         assert!(!got.contains("token = old-token"));
         assert!(got.contains("[listen]"));
+    }
+
+    #[test]
+    fn patch_hass_closes_before_section_header_with_inline_comment() {
+        let raw = "\
+[hass]
+ipaddr = 10.0.0.5
+
+[video] ; next section
+forward = true
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/x", "PLACEHOLDER");
+        let video_idx = got.find("[video]").expect("[video] header");
+        let api_idx = got.find("api = /api/dooraccess/x").expect("api line");
+        let token_idx = got.find("token = PLACEHOLDER").expect("token line");
+        assert!(
+            api_idx < video_idx && token_idx < video_idx,
+            "hass keys must be inserted before [video], not into following section:\n{got}"
+        );
+        assert!(!got.contains("forward = true\napi = "));
+    }
+
+    #[test]
+    fn persist_hass_handshake_serializes_concurrent_writes() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_race_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n[hass]\nipaddr = 10.0.0.1\nport = 8123\napi =\ntoken =\n",
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap().to_string();
+        let path_arc = Arc::new(path_str);
+        let mut handles = Vec::new();
+        for i in 0..24 {
+            let p = Arc::clone(&path_arc);
+            handles.push(thread::spawn(move || {
+                persist_hass_handshake(
+                    p.as_str(),
+                    &format!("/api/dooraccess/{i}"),
+                    &format!("PLACEHOLDER-{i}"),
+                )
+                .unwrap();
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let cfg = load_config(path_arc.as_str()).unwrap();
+        assert!(cfg.hass.api.starts_with("/api/dooraccess/"));
+        let suffix = cfg
+            .hass
+            .api
+            .strip_prefix("/api/dooraccess/")
+            .expect("api suffix");
+        let n: u32 = suffix.parse().expect("numeric suffix");
+        assert_eq!(cfg.hass.token, format!("PLACEHOLDER-{n}"));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
