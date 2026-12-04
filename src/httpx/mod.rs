@@ -1,6 +1,6 @@
 //! Bare HTTP/1.1 原语。
 //!
-//! 禁 TLS / HTTP2 / keep-alive / chunked 请求 body；仅 GET + POST。
+//! 禁 TLS / HTTP2 / keep-alive / chunked 请求 body；GET + POST + PUT（控制面）。
 
 pub mod client;
 pub mod deadline_io;
@@ -23,6 +23,7 @@ use std::io::{self};
 
 pub const METHOD_GET: &str = "GET";
 pub const METHOD_POST: &str = "POST";
+pub const METHOD_PUT: &str = "PUT";
 
 pub const STATUS_OK: u16 = 200;
 pub const STATUS_BAD_REQUEST: u16 = 400;

@@ -13,7 +13,7 @@ use std::io::Write;
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::thread::JoinHandle;
 
 use dooraccess_rs::config::{self, Config};
@@ -262,7 +262,8 @@ fn run<W: Write>(
 
     // ── 共享依赖构造 ──
     // ha_push client（HTTP-to-HA 反向 push；hass.api 空时 push 内部静默跳过）。
-    let push_client = Arc::new(HaPushClient::new(cfg.clone(), None));
+    let shared_cfg = Arc::new(RwLock::new(cfg.clone()));
+    let push_client = Arc::new(HaPushClient::with_shared(Arc::clone(&shared_cfg), None));
 
     // ── 视频转发子系统：仅 cfg.video.forward=true
     // 时构造 Manager；否则缺位（None）→ /video/* 三入口 503 nil-guard。路由本身由
@@ -435,12 +436,13 @@ fn run<W: Write>(
         job_tx: job_tx.clone(),
     });
     let mut ctrl_server = control::Server::with_dispatch(
-        cfg.clone(),
+        shared_cfg,
         env!("CARGO_PKG_VERSION"),
         Some(automation.share()), // handler 拨动这一 handle；与 persister/banner 读的同一组原子
         Some(persist_hook),
         Some(pusher),
         unlock_dispatch,
+        Some(_config_path.to_string()),
     );
     // /video/* 三入口的 Manager 注入（forward=false → None 保持 nil-guard 503）。
     ctrl_server.set_video(

@@ -868,6 +868,146 @@ pub fn load_config(path: &str) -> Result<Config, ConfigError> {
 }
 
 // ===========================================================================
+// [hass] 握手持久化（原子写；不碰 automation state 与其它 section）
+// ===========================================================================
+
+use std::path::Path;
+
+/// HACS `PUT /hass` 后把 `api` / `token` 写入 `config.ini` 的 `[hass]`（temp + rename）。
+///
+/// 仅替换或追加 `api` / `token` 行；保留 `ipaddr` / `port` 及文件其余内容。
+/// 文件或 `[hass]` 不存在时追加最小 section。
+pub fn persist_hass_handshake(path: &str, api: &str, token: &str) -> io::Result<()> {
+    let path = Path::new(path);
+    let content = match fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let patched = patch_hass_section(&content, api, token);
+    write_config_atomic(path, patched.as_bytes())
+}
+
+/// 同目录 `path.tmp` 覆盖写 → `rename` 到 `path`（与 automation state 同款）。
+fn write_config_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = Path::new(&tmp);
+    fs::write(tmp, data)?;
+    if let Err(e) = fs::rename(tmp, path) {
+        let _ = fs::remove_file(tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn patch_hass_section(content: &str, api: &str, token: &str) -> String {
+    let api_line = format!("api = {}", ini_format_value(api));
+    let token_line = format!("token = {}", ini_format_value(token));
+
+    let mut out = String::new();
+    let mut in_hass = false;
+    let mut seen_hass_header = false;
+    let mut seen_api = false;
+    let mut seen_token = false;
+
+    let flush_missing_hass_keys = |out: &mut String, seen_api: &mut bool, seen_token: &mut bool| {
+        if !*seen_api {
+            out.push_str(&api_line);
+            out.push('\n');
+            *seen_api = true;
+        }
+        if !*seen_token {
+            out.push_str(&token_line);
+            out.push('\n');
+            *seen_token = true;
+        }
+    };
+
+    for line in content.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\r', '\n']).trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_hass {
+                flush_missing_hass_keys(&mut out, &mut seen_api, &mut seen_token);
+                in_hass = false;
+            }
+            if trimmed.eq_ignore_ascii_case("[hass]") {
+                in_hass = true;
+                seen_hass_header = true;
+                seen_api = false;
+                seen_token = false;
+            }
+            out.push_str(line);
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+
+        if in_hass && ini_line_key(trimmed) == Some("api") {
+            out.push_str(&api_line);
+            out.push('\n');
+            seen_api = true;
+            continue;
+        }
+        if in_hass && ini_line_key(trimmed) == Some("token") {
+            out.push_str(&token_line);
+            out.push('\n');
+            seen_token = true;
+            continue;
+        }
+
+        out.push_str(line);
+        if !line.is_empty() && !line.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+
+    if in_hass {
+        flush_missing_hass_keys(&mut out, &mut seen_api, &mut seen_token);
+    }
+
+    if !seen_hass_header {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("[hass]\n");
+        out.push_str(&api_line);
+        out.push('\n');
+        out.push_str(&token_line);
+        out.push('\n');
+    }
+
+    out
+}
+
+fn ini_line_key(line: &str) -> Option<&str> {
+    if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+        return None;
+    }
+    let eq = line.find('=')?;
+    let key = line[..eq].trim();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key)
+    }
+}
+
+fn ini_format_value(value: &str) -> String {
+    let needs_quote = value.is_empty()
+        || value
+            .chars()
+            .any(|c| c.is_ascii_whitespace() || c == ';' || c == '#' || c == '"');
+    if needs_quote {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+// ===========================================================================
 // validate_uri（手写字符扫描；与 codec.parse_uri 两套独立实现）
 // ===========================================================================
 
@@ -970,6 +1110,62 @@ pub fn validate_uri(uri: &str) -> Result<(), String> {
         return Err(format!("port {port_str:?} out of range"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod hass_persist_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn patch_hass_updates_api_token_preserves_ipaddr() {
+        let raw = "\
+sip = x@1.1.1.1:1
+
+[hass]
+ipaddr = 10.0.0.5
+port = 8123
+api = /old
+token = old-token
+
+[listen]
+port = 8080
+";
+        let got = patch_hass_section(raw, "/api/dooraccess/new-id", "FAKE.LLT.PLACEHOLDER");
+        assert!(got.contains("ipaddr = 10.0.0.5"));
+        assert!(got.contains("port = 8123"));
+        assert!(got.contains("api = /api/dooraccess/new-id"));
+        assert!(got.contains("token = FAKE.LLT.PLACEHOLDER"));
+        assert!(!got.contains("api = /old"));
+        assert!(!got.contains("token = old-token"));
+        assert!(got.contains("[listen]"));
+    }
+
+    #[test]
+    fn persist_hass_handshake_roundtrip_reload() {
+        let dir = std::env::temp_dir().join(format!(
+            "dars_hass_persist_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        fs::write(
+            &path,
+            "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n[hass]\nipaddr = 10.0.0.1\nport = 8123\napi =\ntoken =\n",
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap();
+        persist_hass_handshake(path_str, "/api/dooraccess/abc", "PLACEHOLDER-TOKEN").unwrap();
+        let cfg = load_config(path_str).unwrap();
+        assert_eq!(cfg.hass.api, "/api/dooraccess/abc");
+        assert_eq!(cfg.hass.token, "PLACEHOLDER-TOKEN");
+        assert_eq!(cfg.hass.ipaddr, "10.0.0.1");
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]

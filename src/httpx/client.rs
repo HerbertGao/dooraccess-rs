@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::deadline_io::AbsoluteDeadlineStream;
 use super::parse::{read_response, ClientResponse};
-use super::{Header, METHOD_GET, METHOD_POST};
+use super::{Header, METHOD_GET, METHOD_POST, METHOD_PUT};
 
 /// 极简 HTTP/1.1 client。
 #[derive(Debug, Clone, Default)]
@@ -40,9 +40,9 @@ impl ClientRequest {
     }
 }
 
-/// 构造 `ClientRequest`（仅 GET/POST；仅 `http://` URL）。
+/// 构造 `ClientRequest`（GET/POST/PUT；仅 `http://` URL）。
 pub fn new_request(method: &str, url: &str, body: Option<&[u8]>) -> Result<ClientRequest, String> {
-    if method != METHOD_GET && method != METHOD_POST {
+    if method != METHOD_GET && method != METHOD_POST && method != METHOD_PUT {
         return Err(format!("httpx: unsupported method {method:?}"));
     }
     if !url.starts_with("http://") {

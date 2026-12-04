@@ -5,16 +5,17 @@
 #[allow(unused_imports)]
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::codec::{self, result};
-use crate::config::Config;
+use crate::config::{persist_hass_handshake, Config};
+use crate::ha_push::SharedConfig;
 use crate::httpx::json::{encode_struct, JsonOptions, JsonValue};
 use crate::httpx::mux::ServeMux;
 #[allow(unused_imports)]
 use crate::httpx::{
-    Handler, HandlerFunc, Header, Request, ResponseWriter, METHOD_GET, METHOD_POST,
+    Handler, HandlerFunc, Header, Request, ResponseWriter, METHOD_GET, METHOD_POST, METHOD_PUT,
     STATUS_BAD_REQUEST, STATUS_METHOD_NOT_ALLOWED, STATUS_NOT_FOUND, STATUS_OK,
 };
 use crate::info;
@@ -312,6 +313,11 @@ pub fn method_guard_post<H: Handler>(inner: H) -> MethodGuard<H> {
     method_guard(METHOD_POST, inner)
 }
 
+/// `method_guard(METHOD_PUT, ...)` 便捷别名。
+pub fn method_guard_put<H: Handler>(inner: H) -> MethodGuard<H> {
+    method_guard(METHOD_PUT, inner)
+}
+
 pub struct MethodGuard<H> {
     allowed: String,
     inner: H,
@@ -418,6 +424,11 @@ pub fn chain_business_post<H: Handler>(
 /// `/auto_unlock` `/auto_hangup` 注册用之。
 pub fn chain_control_post<H: Handler>(inner: H) -> MethodGuard<RequireJsonContentType<H>> {
     method_guard_post(require_json_content_type(inner))
+}
+
+/// `PUT /hass` 握手：`PUT` + JSON Content-Type。
+pub fn chain_control_put<H: Handler>(inner: H) -> MethodGuard<RequireJsonContentType<H>> {
+    method_guard_put(require_json_content_type(inner))
 }
 
 // ---------------------------------------------------------------------------
@@ -557,7 +568,8 @@ impl UnlockDispatch for SenderDispatch {
 }
 
 struct ServerInner {
-    cfg: Config,
+    cfg: SharedConfig,
+    config_path: Option<String>,
     version: String,
     automation: Option<AutomationState>,
     persist: Option<Arc<dyn PersistHook>>,
@@ -590,28 +602,31 @@ impl Server {
         sender: Arc<dyn Sender>,
     ) -> Self {
         Self::with_dispatch(
-            cfg,
+            Arc::new(RwLock::new(cfg)),
             version,
             automation,
             persist,
             pusher,
             dispatch_from_sender(sender),
+            None,
         )
     }
 
     /// 用 worker-backed [`UnlockDispatch`] 构造（`/unlock` 投 wire-worker 队列、
     /// 经 reply channel 等 [`UnlockOutcome`]、做 4 分支 HTTP 映射）。
     pub fn with_dispatch(
-        cfg: Config,
+        cfg: SharedConfig,
         version: impl Into<String>,
         automation: Option<AutomationState>,
         persist: Option<Arc<dyn PersistHook>>,
         pusher: Option<Arc<dyn Pusher>>,
         dispatch: Arc<dyn UnlockDispatch>,
+        config_path: Option<String>,
     ) -> Self {
         Self {
             inner: Arc::new(ServerInner {
                 cfg,
+                config_path,
                 version: version.into(),
                 automation,
                 persist,
@@ -640,8 +655,18 @@ impl Server {
     /// 注册控制面 + 元信息 endpoint 的 `ServeMux` handler。
     pub fn handler(&self) -> MuxHandler {
         let inner = Arc::clone(&self.inner);
-        let business_cfg = Arc::new(inner.cfg.clone());
+        let business_cfg = Arc::new(inner.cfg.read().unwrap_or_else(|e| e.into_inner()).clone());
         let mut mux = ServeMux::new();
+
+        {
+            let st = Arc::clone(&inner);
+            let h = chain_control_put(HandlerFunc(
+                move |w: &mut dyn ResponseWriter, r: &Request| {
+                    handle_hass(&st, w, r);
+                },
+            ));
+            mux.handle("/hass", Some(Box::new(h)));
+        }
 
         {
             let st = Arc::clone(&inner);
@@ -831,8 +856,42 @@ fn handle_automation_get(st: &ServerInner, w: &mut dyn ResponseWriter, _r: &Requ
     );
 }
 
+fn handle_hass(st: &ServerInner, w: &mut dyn ResponseWriter, r: &Request) {
+    let (api, token) = match parse_hass_handshake_request(r) {
+        Ok(v) => v,
+        Err(msg) => {
+            error_json(w, STATUS_BAD_REQUEST, &msg);
+            return;
+        }
+    };
+
+    {
+        let mut cfg = st.cfg.write().unwrap_or_else(|e| e.into_inner());
+        cfg.hass.api = api.clone();
+        cfg.hass.token = token.clone();
+    }
+
+    if let Some(path) = &st.config_path {
+        if let Err(e) = persist_hass_handshake(path, &api, &token) {
+            crate::log::log_line(&format!(
+                "config: hass handshake persist failed (in-memory updated): {e}"
+            ));
+        }
+    }
+
+    write_json(
+        w,
+        STATUS_OK,
+        Some(&[
+            ("result", JsonValue::Number(0)),
+            ("api", JsonValue::String(api)),
+        ]),
+    );
+}
+
 fn handle_info(st: &ServerInner, w: &mut dyn ResponseWriter, _r: &Request) {
-    let sd = info::build(Some(&st.cfg), &st.version, false);
+    let cfg = st.cfg.read().unwrap_or_else(|e| e.into_inner());
+    let sd = info::build(Some(&cfg), &st.version, false);
     let body = info::render_json(&sd);
     w.header().set("Content-Type", "application/json");
     w.write_header(STATUS_OK);
@@ -1112,6 +1171,33 @@ fn parse_auto_toggle_request(r: &Request) -> Result<bool, String> {
     parse_auto_toggle_body(&raw)
 }
 
+/// `PUT /hass` body：`{"api":"<path>","token":"<llt>"}`，两字段均须非空。
+fn parse_hass_handshake_request(r: &Request) -> Result<(String, String), String> {
+    let raw = read_request_body(r)?;
+    parse_hass_handshake_body(&raw)
+}
+
+fn parse_hass_handshake_body(raw: &[u8]) -> Result<(String, String), String> {
+    if raw.is_empty() {
+        return Err("parse JSON body: empty body".to_string());
+    }
+    let trimmed = trim_ascii_whitespace(raw);
+    if trimmed == b"null" {
+        return Err("parse JSON body: expected object".to_string());
+    }
+    let api =
+        extract_json_string_field(trimmed, "api").map_err(|e| format!("parse JSON body: {e}"))?;
+    let token =
+        extract_json_string_field(trimmed, "token").map_err(|e| format!("parse JSON body: {e}"))?;
+    if api.is_empty() {
+        return Err("field api must be non-empty".to_string());
+    }
+    if token.is_empty() {
+        return Err("field token must be non-empty".to_string());
+    }
+    Ok((api, token))
+}
+
 /// Handler 只持 `&Request` 时读取 body。body 是已缓冲的 `Vec<u8>`（parser 按 Content-Length
 /// 读入内存），经 `&[u8]`（impl Read）读取——**无需 unsafe 别名 cast**：`&mut reader` 只动
 /// 局部 slice 游标，不触 `r.body`。
@@ -1376,7 +1462,8 @@ const VIDEO_NOT_ENABLED: &str = "video forward not enabled";
 /// outdoor URI 必须精确匹配 `cfg.stations[*].sip` 之一（SSRF 防护 allowlist；
 /// stations 空集时恒 false = 安全失败）。
 fn is_outdoor_allowed(st: &ServerInner, uri: &str) -> bool {
-    st.cfg.stations.iter().any(|s| s.sip == uri)
+    let cfg = st.cfg.read().unwrap_or_else(|e| e.into_inner());
+    cfg.stations.iter().any(|s| s.sip == uri)
 }
 
 /// [`VideoParseError`] → outdoor 解析错误字面（handler 400 body 嵌入用；
@@ -2450,6 +2537,108 @@ mod tests {
             Ok(false)
         ); // 重复 key → last-wins
         assert!(parse_auto_toggle_body(br#"{"on":1}"#).is_err()); // 非 bool 值 → Err → 400
+    }
+
+    #[test]
+    fn hass_handshake_body_requires_api_and_token() {
+        assert!(parse_hass_handshake_body(b"").is_err());
+        assert!(parse_hass_handshake_body(b"{}").is_err());
+        assert!(parse_hass_handshake_body(br#"{"api":"/x"}"#).is_err());
+        assert!(parse_hass_handshake_body(br#"{"token":"t"}"#).is_err());
+        assert!(parse_hass_handshake_body(br#"{"api":"","token":"t"}"#).is_err());
+        assert!(parse_hass_handshake_body(br#"{"api":"/x","token":""}"#).is_err());
+        assert_eq!(
+            parse_hass_handshake_body(br#"{"api":"/api/dooraccess/x","token":"PLACEHOLDER"}"#),
+            Ok(("/api/dooraccess/x".to_string(), "PLACEHOLDER".to_string()))
+        );
+    }
+
+    #[test]
+    fn put_hass_get_returns_405_allow_put() {
+        let s = Server::new(
+            sample_server_cfg(),
+            "v0.2.0",
+            None,
+            None,
+            None,
+            MockSender::success(),
+        );
+        let h = s.handler();
+        let req = test_request_path("GET", "/hass", None, b"");
+        let (status, headers, body) = Recorder::new().pipe(|w| h.serve_http(w, &req));
+        assert_eq!(status, STATUS_METHOD_NOT_ALLOWED);
+        assert_eq!(headers.get("Allow"), Some("PUT"));
+        assert!(!body.is_empty());
+    }
+
+    #[test]
+    fn put_hass_success_echoes_api_and_persists() {
+        let dir = std::env::temp_dir().join(format!(
+            "dars_put_hass_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.ini");
+        std::fs::write(
+            &path,
+            "sip = 12345678@10.0.0.20:18022\niface = eth0\n\n[station \"1\"]\nsip = 12340000@10.0.0.10:18022\n\n[hass]\nipaddr = 10.0.0.1\nport = 8123\napi =\ntoken =\n",
+        )
+        .unwrap();
+        let path_str = path.to_str().unwrap().to_string();
+        let mut cfg = sample_server_cfg();
+        cfg.hass.ipaddr = "10.0.0.1".into();
+        let shared = Arc::new(RwLock::new(cfg));
+        let s = Server::with_dispatch(
+            Arc::clone(&shared),
+            "v0.2.0",
+            None,
+            None,
+            None,
+            dispatch_from_sender(MockSender::success()),
+            Some(path_str.clone()),
+        );
+        let h = s.handler();
+        let req = test_request_path(
+            "PUT",
+            "/hass",
+            Some("application/json"),
+            br#"{"api":"/api/dooraccess/test-id","token":"FAKE-LLT-PLACEHOLDER"}"#,
+        );
+        let (status, _, body) = Recorder::new().pipe(|w| h.serve_http(w, &req));
+        assert_eq!(status, STATUS_OK);
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            r#"{"result":0,"api":"/api/dooraccess/test-id"}"#
+        );
+        {
+            let c = shared.read().unwrap();
+            assert_eq!(c.hass.api, "/api/dooraccess/test-id");
+            assert_eq!(c.hass.token, "FAKE-LLT-PLACEHOLDER");
+        }
+        let reloaded = crate::config::load_config(&path_str).unwrap();
+        assert_eq!(reloaded.hass.api, "/api/dooraccess/test-id");
+        assert_eq!(reloaded.hass.token, "FAKE-LLT-PLACEHOLDER");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn put_hass_invalid_json_400() {
+        let s = Server::new(
+            sample_server_cfg(),
+            "v0.2.0",
+            None,
+            None,
+            None,
+            MockSender::success(),
+        );
+        let h = s.handler();
+        let req = test_request_path("PUT", "/hass", Some("application/json"), b"not-json");
+        let (status, _, _) = Recorder::new().pipe(|w| h.serve_http(w, &req));
+        assert_eq!(status, STATUS_BAD_REQUEST);
     }
 
     #[test]

@@ -320,12 +320,13 @@ fn build_control_handler(
 ) -> Arc<dyn Handler> {
     let dispatch: Arc<dyn UnlockDispatch> = Arc::new(WorkerUnlockDispatch { job_tx });
     let server = ControlServer::with_dispatch(
-        cfg,
+        Arc::new(std::sync::RwLock::new(cfg)),
         "test-version",
         Some(automation),
         persist.map(|p| p as Arc<dyn dooraccess_rs::control::PersistHook>),
         Some(pusher),
         dispatch,
+        None,
     );
     Arc::new(server.handler())
 }
@@ -430,12 +431,13 @@ impl UnlockDispatch for StaticDispatch {
 fn unlock_status_for(outcome: UnlockOutcome) -> u16 {
     let dispatch: Arc<dyn UnlockDispatch> = Arc::new(StaticDispatch(outcome));
     let server = ControlServer::with_dispatch(
-        e2e_config(),
+        Arc::new(std::sync::RwLock::new(e2e_config())),
         "test-version",
         Some(AutomationState::new(false, false)),
         None,
         Some(Arc::new(SpyPusher::new()) as Arc<dyn Pusher>),
         dispatch,
+        None,
     );
     let handler: Arc<dyn Handler> = Arc::new(server.handler());
     let Some((addr, srv, http_thread)) = start_http(handler) else {

@@ -42,7 +42,9 @@ port = 8080
 sip = 01020000@192.0.2.20:18022
 
 [hass]
-api = http://192.0.2.30:8123/api/dooraccess/<id>     ; 完整 URL，path 以 HACS 集成为准
+ipaddr = 192.0.2.30                      ; Home Assistant 主机
+port = 8123
+api = /api/dooraccess/<id>               ; 回调 path，与 HACS 集成一致（可由 PUT /hass 写入）
 token = <HA Long-Lived Token>
 
 [video]
@@ -54,7 +56,7 @@ auto_unlock = false
 auto_hangup = false
 ```
 
-字段说明见 [docs/usage.md](docs/usage.md)。`[hass].api` 须与 HACS 集成中显示的 URL 一致。
+字段说明见 [docs/usage.md](docs/usage.md)。`[hass].api` 的 path 须与 HACS 集成中显示的回调 URL 一致。
 
 ## 构建
 
